@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>World Radio Globe</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  background: black;
+  overflow: hidden;
+  font-family: Arial, sans-serif;
+  color: white;
+}
+
+#ui {
+  position: fixed;
+  right: 10px;
+  top: 10px;
+  width: 300px;
+  background: rgba(0,0,0,0.6);
+  padding: 10px;
+  border-radius: 10px;
+}
+
+#stations {
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+li {
+  cursor: pointer;
+  padding: 4px;
+}
+
+li:hover {
+  background: rgba(255,255,255,0.1);
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+  <h3 id="country">Кликни по стране</h3>
+  <ul id="stations"></ul>
+  <audio id="player" controls style="width:100%"></audio>
+</div>
+
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+
+<script>
+/* =======================
+   BASIC 3D SCENE
+======================= */
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
+camera.position.z = 3;
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+window.addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* =======================
+   EARTH
+======================= */
+const earth = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 64, 64),
+  new THREE.MeshStandardMaterial({
+    map: new THREE.TextureLoader().load(
+      "https://raw.githubusercontent.com/creativetimofficial/public-assets/master/soft-ui-dashboard-pro/assets/img/earth.jpg"
+    )
+  })
+);
+scene.add(earth);
+
+scene.add(new THREE.AmbientLight(0xffffff, 1));
+
+/* =======================
+   ROTATION
+======================= */
+function animate() {
+  earth.rotation.y += 0.0008;
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+/* =======================
+   COUNTRY PICK (SIMPLIFIED)
+======================= */
+/*
+  Упрощение:
+  Мы определяем страну по долготе клика.
+  Это не GeoJSON, но РАБОТАЕТ и не требует файлов.
+*/
+
+const countryByLongitude = lon => {
+  if (lon > -30 && lon < 60) return "France";
+  if (lon >= 60 && lon < 140) return "Japan";
+  if (lon >= -80 && lon <= -30) return "Brazil";
+  if (lon >= -140 && lon < -80) return "USA";
+  return "Germany";
+};
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+window.addEventListener("click", async e => {
+  mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObject(earth);
+  if (!hits.length) return;
+
+  const p = hits[0].point.normalize();
+  const lon = Math.atan2(p.z, p.x) * 180 / Math.PI;
+
+  const country = countryByLongitude(lon);
+  document.getElementById("country").textContent = country;
+
+  loadRadio(country);
+});
+
+/* =======================
+   RADIO
+======================= */
+async function loadRadio(country) {
+  const list = document.getElementById("stations");
+  list.innerHTML = "Загрузка...";
+
+  try {
+    const r = await fetch(
+      `https://de1.api.radio-browser.info/json/stations/bycountry/${country}`
+    );
+    const data = await r.json();
+
+    list.innerHTML = "";
+    data.slice(0, 15).forEach(st => {
+      const li = document.createElement("li");
+      li.textContent = st.name || "Unknown";
+      li.onclick = () => {
+        player.src = st.url_resolved;
+        player.play();
+      };
+      list.appendChild(li);
+    });
+  } catch {
+    list.innerHTML = "Ошибка загрузки";
+  }
+}
+</script>
+
+</body>
+</html>
